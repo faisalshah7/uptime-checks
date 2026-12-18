@@ -24,21 +24,29 @@ jobs:
     steps:
       - name: Sites answer
         env:
-          # FactSync: site and API. Atrium: sign-in page and API health (which also checks its database and Redis).
+          # One check per entry: an address, or an address|text the page must contain.
+          # FactSync: site and API. Atrium: sign-in page and API health (database and Redis).
+          # faisalshah.in: home and tools pages. LocalDemand: home page and status (database and data service).
           URLS: >-
-            ${{ inputs.url || 'https://factsync.faisalshah.in/ https://factsync.faisalshah.in/api/v1/health
-            https://crm.faisalshah.in/login https://crm.faisalshah.in/health' }}
+            ${{ inputs.url ||
+            'https://factsync.faisalshah.in/ https://factsync.faisalshah.in/api/v1/health|"status":"ok"
+            https://crm.faisalshah.in/login https://crm.faisalshah.in/health|"db":"up"
+            https://faisalshah.in/ https://faisalshah.in/tools/
+            https://localdemand.in/ https://localdemand.in/api/status|"database":true,"data":true' }}
         run: |
           fail=0
-          for url in $URLS; do
+          for entry in $URLS; do
+            url="${entry%%|*}"; want=""
+            [ "$url" != "$entry" ] && want="${entry#*|}"
             ok=0
             for attempt in 1 2 3; do
-              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url" || true)
-              if [ "$code" = "200" ]; then ok=1; break; fi
-              echo "attempt $attempt: $url answered ${code:-nothing}"
+              code=$(curl -s -o body.txt -w '%{http_code}' --max-time 20 "$url" || true)
+              if [ "$code" = "200" ] && { [ -z "$want" ] || grep -qF -- "$want" body.txt; }; then ok=1; break; fi
+              if [ "$code" = "200" ]; then why="200 without $want"; else why="${code:-nothing}"; fi
+              echo "attempt $attempt: $url answered $why"
               sleep 20
             done
-            if [ "$ok" = 1 ]; then echo "up: $url"; else echo "::error::DOWN: $url (last answer: ${code:-none})"; fail=1; fi
+            if [ "$ok" = 1 ]; then echo "up: $url"; else echo "::error::DOWN: $url (last answer: $why)"; fail=1; fi
           done
           exit $fail
 
