@@ -1,0 +1,52 @@
+name: uptime
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # check every 10 minutes (GitHub may start a run a few minutes late)
+    - cron: "17 4 1 * *"     # monthly keep-alive commit, so GitHub does not pause the schedule after 60 quiet days
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Check this address instead (for testing the alert)"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: uptime
+
+jobs:
+  check:
+    if: github.event.schedule != '17 4 1 * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: FactSync answers
+        env:
+          URLS: ${{ inputs.url || 'https://factsync.faisalshah.in/ https://factsync.faisalshah.in/api/v1/health' }}
+        run: |
+          fail=0
+          for url in $URLS; do
+            ok=0
+            for attempt in 1 2 3; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url" || true)
+              if [ "$code" = "200" ]; then ok=1; break; fi
+              echo "attempt $attempt: $url answered ${code:-nothing}"
+              sleep 20
+            done
+            if [ "$ok" = 1 ]; then echo "up: $url"; else echo "::error::DOWN: $url (last answer: ${code:-none})"; fail=1; fi
+          done
+          exit $fail
+
+  keepalive:
+    if: github.event.schedule == '17 4 1 * *'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record activity
+        run: |
+          date -u +%FT%TZ > .keepalive
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .keepalive && git commit -m "Keep the uptime schedule active" && git push
