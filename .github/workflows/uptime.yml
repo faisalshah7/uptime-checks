@@ -22,9 +22,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: FactSync answers
+      - name: Sites answer
         env:
-          URLS: ${{ inputs.url || 'https://factsync.faisalshah.in/ https://factsync.faisalshah.in/api/v1/health' }}
+          # FactSync: site and API. Atrium: sign-in page and API health (which also checks its database and Redis).
+          URLS: >-
+            ${{ inputs.url || 'https://factsync.faisalshah.in/ https://factsync.faisalshah.in/api/v1/health
+            https://crm.faisalshah.in/login https://crm.faisalshah.in/health' }}
         run: |
           fail=0
           for url in $URLS; do
