@@ -1,0 +1,46 @@
+name: ops
+
+# Atrium's server checks itself every 5 minutes (nightly backup, sheet sync, in-app backups,
+# API errors, containers, disk) and publishes true/false per check. This reads that result
+# once an hour, so a lasting problem sends one email an hour, not six.
+
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Read this address instead (for testing the alert)"
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: ops
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Atrium health monitor
+        env:
+          URL: ${{ inputs.url || 'https://crm.faisalshah.in/ops-status' }}
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -s -o status.json -w '%{http_code}' --max-time 20 "$URL" || true)
+            [ "$code" = "200" ] && jq -e . status.json > /dev/null 2>&1 && break
+            echo "attempt $attempt: $URL answered ${code:-nothing}"
+            code=""; sleep 20
+          done
+          if [ -z "$code" ]; then echo "::error::The monitor's result could not be read from $URL"; exit 1; fi
+          cat status.json
+          fail=0
+          # The monitor writes every 5 minutes: an old result means the monitor itself has stopped.
+          age=$(( $(date -u +%s) - $(date -u -d "$(jq -r '.checkedAt // "1970-01-01"' status.json)" +%s) ))
+          if [ "$age" -gt 1500 ]; then echo "::error::The monitor has not reported for $((age / 60)) minutes"; fail=1; fi
+          for name in $(jq -r '.checks // {} | to_entries[] | select(.value != true) | .key' status.json); do
+            echo "::error::FAILING: $name (the reason is in /var/log/atrium-monitor.log on the server)"; fail=1
+          done
+          if [ "$(jq -r '.ok' status.json)" != "true" ] && [ "$fail" = 0 ]; then echo "::error::The monitor reports a problem"; fail=1; fi
+          exit $fail

@@ -20,3 +20,21 @@ owner. The run's log says which address is down.
 - A monthly commit keeps GitHub from pausing the schedule.
 
 Nothing here is secret: it only contains public addresses.
+
+## Atrium server checks
+
+Atrium's server also checks itself every 5 minutes and publishes the result at
+https://crm.faisalshah.in/ops-status as true or false per check:
+
+| Check | Fails when |
+|---|---|
+| backup | the nightly backup has not finished in 26 hours, or its newest file is empty |
+| sheetSync | a linked Google Sheet has failed 5 times in a row, or a sync run is stuck for 30 minutes |
+| appBackups | the newest backup run started from the app in the last 48 hours failed |
+| errors | the API logged 5 or more errors in the last hour |
+| containers | a container is stopped or unhealthy, or restarted on its own in the last 2 hours |
+| disk | the server's disk is 85% full or more |
+
+The `ops` workflow reads that address once an hour. It fails, and GitHub emails, when a check is
+false or the result is more than 25 minutes old (the monitor itself has stopped). The reason for
+a failed check is in `/var/log/atrium-monitor.log` on the server.
